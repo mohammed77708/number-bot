@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: my-number-bot
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python personal_bot.py
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: PROVIDER
+        value: free
+      - key: ADMIN_ID
+        value: "8798066434"
+      - key: BOT_TOKEN
+        sync: false
