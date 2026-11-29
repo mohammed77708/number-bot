@@ -21,6 +21,10 @@ class Provider:
         """Cancel/refund at supplier if possible."""
         return None
 
+    async def recent(self, order_id):
+        """Optional: list of recent message texts on this number."""
+        return []
+
 
 class MockProvider(Provider):
     """Fake numbers for testing the bot. Costs nothing. Codes are fake."""
@@ -128,6 +132,19 @@ class FreePublicProvider(Provider):
             if ts >= t0 - 5 and m.get("code"):
                 return m["code"]
         return None
+
+
+def _recent_free(self_unused=None):
+    return None
+
+
+async def _free_recent(self, order_id):
+    from urllib.parse import quote
+    d = await self._get(f"/sms?number={quote(order_id)}&limit=5")
+    return [f"{m.get('service') or '?'}: {(m.get('text') or '')[:120]}" for m in d.get("messages", [])]
+
+
+FreePublicProvider.recent = _free_recent
 
 
 def make_provider(name, key):
