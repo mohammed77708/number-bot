@@ -100,10 +100,10 @@ def _age():
 
 
 async def ensure_fresh(reply):
-    """Lazy refresh: on an interaction, if the last refresh is older than REFRESH_HOURS (default 8) or after a
+    """Lazy refresh: on an interaction, if the last refresh is older than REFRESH_MINUTES (default 30) or after a
     restart, replace the auto-fetched numbers with fresh ones. Numbers you added yourself are kept."""
     import time
-    limit = float(E.get("REFRESH_HOURS", "8")) * 3600
+    limit = float(E.get("REFRESH_MINUTES", "30")) * 60
     if _age() < limit:
         return
     async with REFRESH_LOCK:
@@ -116,7 +116,7 @@ async def ensure_fresh(reply):
         have = {x["n"] for x in mine}
         save_mine(mine + [x for x in fresh if x["n"] not in have])
         open(DATEFILE, "w").write(str(time.time()))
-    await reply(f"🔄 حدّثت الأرقام: {len(fresh)} رقم جديد من المصدرين (القديم اتشال، وأرقامك اللي ضفتها فضلت). بتتحدث تلقائي كل 8 ساعات.")
+    await reply(f"🔄 حدّثت الأرقام: {len(fresh)} رقم جديد من المصدرين (القديم اتشال، وأرقامك اللي ضفتها فضلت). بتتحدث تلقائي كل 30 دقيقة (لما تستخدمه).")
 
 
 async def sms_for(it):
