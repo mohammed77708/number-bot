@@ -10,5 +10,5 @@ No token is stored in this repo. Set BOT_TOKEN as an environment variable on the
 - Honest limits: these numbers are public and shared, anyone can read their SMS, and WhatsApp/Telegram/Google often reject them. Both sources ban banks, payments, crypto, government and age-ID services, and fake or bulk accounts.
 - On Render free the list file is erased on restart or redeploy. Keep your own copy.
 
-## Auto refresh (every 8 hours)
-When you use the bot and the last refresh is older than 8 hours (or after a restart), it replaces the numbers it fetched itself with fresh ones from the two official free APIs (up to 10 per country). Numbers you added by hand are kept. No scraping, no keys. Change the interval with REFRESH_HOURS.
+## Auto refresh (every 30 minutes)
+When you use the bot and the last refresh is older than 30 minutes (or after a restart), it replaces the numbers it fetched itself with fresh ones from the two official free APIs (up to 10 per country). Numbers you added by hand are kept. No scraping, no keys. Change the interval with REFRESH_MINUTES.
