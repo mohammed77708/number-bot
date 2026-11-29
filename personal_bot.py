@@ -30,8 +30,16 @@ WARN = ("⚠️ الأرقام المجانية عامة: أي حد يقدر ي�
         "ماتستخدمهاش لبنوك أو محافظ أو حاجة مهمة.")
 
 
+STATE = {}  # single user: last number {"s","k","order","phone"}
+
+
 def menu():
     return M([[B("📱 هات رقم", callback_data="buy")]])
+
+
+def number_menu():
+    return M([[B("🔄 آخر كود", callback_data="r"), B("📱 رقم جديد", callback_data="n")],
+              [B("🌍 غيّر الدولة", callback_data="buy"), B("🏠 القائمة", callback_data="home")]])
 
 
 async def only_owner(u: Update):
@@ -60,6 +68,26 @@ async def on_cb(u: Update, c: ContextTypes.DEFAULT_TYPE):
     if q.from_user.id != OWNER:
         return
     d = q.data
+    if d == "home":
+        return await q.message.reply_text("القائمة:", reply_markup=menu())
+    if d == "r":
+        st = STATE.get("last")
+        if not st:
+            return await q.message.reply_text("مفيش رقم حالي. اضغط هات رقم.", reply_markup=menu())
+        try:
+            code = await prov.get_code(st["order"])
+            recent = await prov.recent(st["order"])
+        except Exception:
+            code, recent = None, []
+        txt = f"الرقم: {st['phone']}\n" + (f"آخر كود: {code}" if code else "مفيش كود جديد لسه.")
+        if recent:
+            txt += "\n\nآخر رسايل:\n" + "\n".join(recent[:3])
+        return await q.message.reply_text(txt, reply_markup=number_menu())
+    if d == "n":
+        st = STATE.get("last")
+        if not st:
+            return await q.message.reply_text("اختار الخدمة الأول.", reply_markup=menu())
+        d = f"y:{st['s']}:{st['k']}"
     if d == "buy":
         return await q.message.reply_text("اختار الخدمة:", reply_markup=M([[B(n, callback_data=f"s:{k}")] for k, n in SERVICES.items()]))
     if d.startswith("s:"):
@@ -82,7 +110,8 @@ async def on_cb(u: Update, c: ContextTypes.DEFAULT_TYPE):
             r = None
         if not r:
             return await q.message.reply_text("معرفتش أجيب رقم دلوقتي.", reply_markup=menu())
-        await q.message.reply_text(f"رقمك: {r['phone']}\nاطلب الكود من التطبيق دلوقتي، وهبعتهولك هنا (لحد {TIMEOUT//60} دقايق).")
+        STATE["last"] = {"s": s, "k": k, "order": r["order_id"], "phone": r["phone"]}
+        await q.message.reply_text(f"رقمك: {r['phone']}\nاطلب الكود من التطبيق دلوقتي، وهبعتهولك هنا (لحد {TIMEOUT//60} دقايق).", reply_markup=number_menu())
         asyncio.create_task(wait_code(c.application, q.message.chat_id, r["order_id"]))
     if d == "x":
         await q.message.reply_text("اتلغى.", reply_markup=menu())
@@ -98,9 +127,9 @@ async def wait_code(app, chat, oid):
         except Exception:
             code = None
         if code:
-            return await app.bot.send_message(chat, f"الكود: {code}", reply_markup=menu())
+            return await app.bot.send_message(chat, f"الكود: {code}", reply_markup=number_menu())
     await prov.cancel(oid)
-    await app.bot.send_message(chat, "الكود ماوصلش. جرّب رقم تاني.", reply_markup=menu())
+    await app.bot.send_message(chat, "الكود ماوصلش. جرّب رقم تاني.", reply_markup=number_menu())
 
 
 def main():
