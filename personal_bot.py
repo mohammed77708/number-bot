@@ -3,7 +3,8 @@ Only ADMIN_ID can use it. No balances, no payments, no selling."""
 import os, asyncio, logging
 from telegram import ReplyKeyboardMarkup, Update, InlineKeyboardButton as B, InlineKeyboardMarkup as M
 from telegram.ext import Application, CommandHandler, CallbackQueryHandler, MessageHandler, filters, ContextTypes
-import json, re
+import json, re, io
+import novels
 from providers import make_provider
 
 
@@ -141,7 +142,8 @@ def save_mine(lst):
 def menu():
     return M([[B("📱 هات رقم", callback_data="buy")],
               [B("📋 أرقامي", callback_data="mine"), B("➕ ضيف أرقام", callback_data="add")],
-              [B("🌐 هات أرقام مجانية", callback_data="fetch")]])
+              [B("🌐 هات أرقام مجانية", callback_data="fetch")],
+              [B("📚 روايات", callback_data="nv")]])
 
 
 def number_menu():
@@ -150,7 +152,7 @@ def number_menu():
 
 
 BTN = {"📱 هات رقم": "buy", "📋 أرقامي": "mine", "➕ ضيف أرقام": "add",
-       "🌐 أرقام مجانية": "fetch", "🔄 آخر كود": "r", "🏠 القائمة": "home", "▶️ ابدأ": "start"}
+       "🌐 أرقام مجانية": "fetch", "🔄 آخر كود": "r", "🏠 القائمة": "home", "▶️ ابدأ": "start", "📚 روايات": "nv"}
 
 
 async def only_owner(u: Update):
@@ -169,7 +171,7 @@ async def start(u: Update, c: ContextTypes.DEFAULT_TYPE):
     await ensure_fresh(u.message.reply_text)
     await u.message.reply_text(WARN, reply_markup=menu())
     await u.message.reply_text("الأزرار دايمًا تحت 👇", reply_markup=ReplyKeyboardMarkup(
-        [["▶️ ابدأ", "🏠 القائمة"], ["📱 هات رقم", "📋 أرقامي"], ["➕ ضيف أرقام", "🌐 أرقام مجانية"], ["🔄 آخر كود"]], resize_keyboard=True))
+        [["▶️ ابدأ", "🏠 القائمة"], ["📚 روايات"], ["📱 هات رقم", "📋 أرقامي"], ["➕ ضيف أرقام", "🌐 أرقام مجانية"], ["🔄 آخر كود"]], resize_keyboard=True))
 
 
 async def myid(u: Update, c: ContextTypes.DEFAULT_TYPE):
@@ -186,6 +188,34 @@ async def on_cb(u: Update, c: ContextTypes.DEFAULT_TYPE):
         await ensure_fresh(q.message.reply_text)
     if d == "home":
         return await q.message.reply_text("القائمة:", reply_markup=menu())
+    if d == "nv":
+        STATE["adding"] = False
+        STATE["novel"] = True
+        return await q.message.reply_text("📚 اكتب اسم الرواية أو المؤلف (عربي أو إنجليزي) وهدور عليها في المصادر المجانية (archive.org وغوتنبرج).")
+    if d.startswith("nr:"):
+        i = int(d[3:])
+        res = STATE.get("nres") or []
+        if i >= len(res):
+            return await q.message.reply_text("ابحث تاني.", reply_markup=menu())
+        it = res[i]
+        rows = [[B(f"{f['ext'].upper()}" + (f" ({f['size']/1048576:.1f} MB)" if f["size"] else ""), callback_data=f"nd:{i}:{j}")] for j, f in enumerate(it["files"])]
+        return await q.message.reply_text(f"{it['title']}\n{it['author']}\nالمصدر: {it['src']}\nاختار الصيغة:", reply_markup=M(rows + [[B("🏠 القائمة", callback_data="home")]]))
+    if d.startswith("nd:"):
+        _, i, j = d.split(":")
+        res = STATE.get("nres") or []
+        try:
+            it = res[int(i)]
+            f = it["files"][int(j)]
+        except Exception:
+            return await q.message.reply_text("ابحث تاني.", reply_markup=menu())
+        await q.message.reply_text("⏳ بنزّل الكتاب...")
+        try:
+            data, fname = await novels.download(f["url"], f["ext"], re.sub(r"[^\w\- ]", "", it["title"]).strip()[:50] or "book")
+            await q.message.reply_document(document=io.BytesIO(data), filename=fname, caption=it["title"])
+        except Exception:
+            log.exception("novel download failed")
+            await q.message.reply_text("معرفتش أنزّل الملف ده (كبير أو المصدر مش بيرد). جرّب نتيجة تانية.")
+        return
     if d == "add":
         STATE["adding"] = True
         return await q.message.reply_text("ابعت قايمة الأرقام (رقم في كل سطر) كرسالة، أو ملف txt. دي أرقامك انت وبتتخزن لاستخدامك بس.")
@@ -321,7 +351,21 @@ async def on_msg(u: Update, c: ContextTypes.DEFAULT_TYPE):
         q = NS(message=u.message, from_user=u.effective_user, data=BTN[u.message.text], answer=noop)
         return await on_cb(NS(callback_query=q), c)
     if not STATE.get("adding"):
-        return
+        t = (u.message.text or "").strip() if u.message else ""
+        if not t:
+            return
+        STATE["novel"] = False
+        await u.message.reply_text("🔎 بدوّر...")
+        try:
+            res = await novels.search(t)
+        except Exception:
+            log.exception("novel search failed")
+            res = []
+        if not res:
+            return await u.message.reply_text("ملقتش نتايج مجانية بالاسم ده. جرّب اسم تاني أو اسم المؤلف.")
+        STATE["nres"] = res
+        return await u.message.reply_text(f"لقيت {len(res)} نتيجة:", reply_markup=M(
+            [[B(f"{x['title'][:40]} - {x['author'][:18]}"[:62], callback_data=f"nr:{k}")] for k, x in enumerate(res)] + [[B("🏠 القائمة", callback_data="home")]]))
     m = u.message
     text = m.text or ""
     if m.document:
