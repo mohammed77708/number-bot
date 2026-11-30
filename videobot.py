@@ -398,6 +398,7 @@ async def text(u: Update, c: ContextTypes.DEFAULT_TYPE):
 
 
 def main():
+    asyncio.set_event_loop(asyncio.new_event_loop())
     app = Application.builder().token(TOKEN).concurrent_updates(True).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("menu", menu))
