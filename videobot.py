@@ -126,8 +126,10 @@ LENGTHS = {
     "1": ("⏱ قصير ~3 ثواني (كليب واحد)", 1),
     "2": ("⏱ ~6 ثواني (كليبين ورا بعض، بياخد وقت أطول)", 2),
 }
-VOICES = {"off": "🔇 من غير صوت", "on": "🎙 تعليق صوتي (Fish Audio)"}
+VOICES = {"off": "🔇 من غير صوت", "fish": "🎙 تعليق صوتي (Fish Audio)", "eleven": "🎙 تعليق صوتي (ElevenLabs)"}
 FISH_KEY = E.get("FISH_API_KEY", "")
+ELEVEN_KEY = E.get("ELEVEN_API_KEY", "")
+ELEVEN_VOICE = E.get("ELEVEN_VOICE_ID", "JBFqnCBsd6RMkjVDRZzb")
 
 MSG_USER = "خلصت فيديوهاتك النهارده يا باشا 🙏 جرب بكرة وهتلاقي {n} فيديوهات جداد."
 MSG_GLOBAL = "البوت خلّص طاقته المجانية النهارده 😅 جرب بكرة بإذن الله."
@@ -211,6 +213,30 @@ def fish_tts(text, out):
     open(out, "wb").write(r.content)
 
 
+def eleven_tts(text, out):
+    import requests
+    r = requests.post(f"https://api.elevenlabs.io/v1/text-to-speech/{ELEVEN_VOICE}",
+                      headers={"xi-api-key": ELEVEN_KEY, "Content-Type": "application/json"},
+                      json={"text": text, "model_id": "eleven_multilingual_v2"}, timeout=120)
+    if r.status_code != 200:
+        raise RuntimeError(f"eleven {r.status_code}")
+    open(out, "wb").write(r.content)
+
+
+def tts(text, out, which):
+    order = [which] + [x for x in ("fish", "eleven") if x != which]
+    last = None
+    for w in order:
+        if (w == "fish" and not FISH_KEY) or (w == "eleven" and not ELEVEN_KEY):
+            continue
+        try:
+            (fish_tts if w == "fish" else eleven_tts)(text, out)
+            return
+        except Exception as e:
+            last = e
+    raise RuntimeError("tts failed: %s" % last)
+
+
 def one_clip(vc, img_path, prompt, style):
     from gradio_client import handle_file
     out = vc.predict(handle_file(img_path), f"{prompt}, smooth natural motion, {style}".strip(", "), 6,
@@ -252,7 +278,7 @@ def make_video(prompt, d, narration=None):
     if not narration:
         return joined
     mp3 = os.path.join(tmp, "n.mp3")
-    fish_tts(narration, mp3)
+    tts(narration, mp3, d["voice"])
     dur = min(max(audio_len(mp3), 3.0), 14.0)
     out = os.path.join(tmp, "final.mp4")
     run("-stream_loop", "-1", "-i", joined, "-i", mp3, "-t", f"{dur:.2f}", "-map", "0:v", "-map", "1:a",
@@ -288,7 +314,7 @@ async def cb(u: Update, c: ContextTypes.DEFAULT_TYPE):
     if kind == "m":
         await q.message.reply_text("اختار:", reply_markup=sub_kb(val))
         return
-    if kind == "voice" and val == "on" and not FISH_KEY:
+    if kind == "voice" and val == "fish" and not FISH_KEY and not ELEVEN_KEY or kind == "voice" and val == "eleven" and not ELEVEN_KEY and not FISH_KEY:
         await q.message.reply_text("التعليق الصوتي لسه مش متفعّل. كمّل من غيره دلوقتي 🙏")
         return
     d[kind] = val
@@ -307,7 +333,7 @@ async def text(u: Update, c: ContextTypes.DEFAULT_TYPE):
         c.user_data.pop("pending", None)
         return
     narr = None
-    if d["voice"] == "on":
+    if d["voice"] != "off":
         if "pending" not in c.user_data:
             c.user_data["pending"] = p
             await u.message.reply_text("🎙 اكتب النص اللي عايزه يتقال في الفيديو (أقصى ١٥٠ حرف).\nأو ابعت نقطة . عشان البوت يقرأ الفكرة نفسها.")
