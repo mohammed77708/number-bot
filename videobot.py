@@ -16,6 +16,7 @@ HF_TOKEN = E.get("HF_TOKEN", "")
 OWNER = int(E.get("ADMIN_ID", "0") or 0)
 USER_LIMIT = int(E.get("USER_DAILY_LIMIT", "4"))
 GLOBAL_LIMIT = int(E.get("GLOBAL_DAILY_LIMIT", "8"))
+PUBLIC_OPEN = E.get("PUBLIC_OPEN", "0") == "1"
 STATE_FILE = E.get("VIDEO_STATE_FILE", "video_state.json")
 TZ = ZoneInfo("Africa/Cairo")
 IMG_SPACE = "black-forest-labs/FLUX.1-schnell"
@@ -159,8 +160,10 @@ def main_kb():
               [B("⏱ المدة", callback_data="m:len"), B("🎙 الصوت", callback_data="m:voice")]])
 
 
-def sub_kb(kind):
+def sub_kb(kind, owner=False):
     src = {"style": STYLES, "fmt": FORMATS, "len": LENGTHS, "voice": VOICES}[kind]
+    if kind == "voice" and not owner:
+        src = {k: v for k, v in VOICES.items() if k != "eleven"}
     items = [(k, v[0] if isinstance(v, tuple) else v) for k, v in src.items()]
     rows, cur = [], []
     for k, label in items:
@@ -223,8 +226,10 @@ def eleven_tts(text, out):
     open(out, "wb").write(r.content)
 
 
-def tts(text, out, which):
+def tts(text, out, which, owner=False):
     order = [which] + [x for x in ("fish", "eleven") if x != which]
+    if not owner:
+        order = [x for x in order if x == "fish"]  # ElevenLabs free output is non-commercial: owner only
     last = None
     for w in order:
         if (w == "fish" and not FISH_KEY) or (w == "eleven" and not ELEVEN_KEY):
@@ -248,7 +253,7 @@ def one_clip(vc, img_path, prompt, style):
     return vid
 
 
-def make_video(prompt, d, narration=None):
+def make_video(prompt, d, narration=None, owner=False):
     import tempfile
     from gradio_client import Client
     en = to_english(prompt)
@@ -278,7 +283,7 @@ def make_video(prompt, d, narration=None):
     if not narration:
         return joined
     mp3 = os.path.join(tmp, "n.mp3")
-    tts(narration, mp3, d["voice"])
+    tts(narration, mp3, d["voice"], owner)
     dur = min(max(audio_len(mp3), 3.0), 14.0)
     out = os.path.join(tmp, "final.mp4")
     run("-stream_loop", "-1", "-i", joined, "-i", mp3, "-t", f"{dur:.2f}", "-map", "0:v", "-map", "1:a",
@@ -289,7 +294,17 @@ def make_video(prompt, d, narration=None):
 SEM = asyncio.Semaphore(1)
 
 
+CLOSED = "البوت لسه في مرحلة التجربة وهيفتح للكل قريب 🙏 ارجع بعدين."
+
+
+def closed(u):
+    return not PUBLIC_OPEN and u.effective_user.id != OWNER
+
+
 async def start(u: Update, c: ContextTypes.DEFAULT_TYPE):
+    if closed(u):
+        await u.message.reply_text(CLOSED)
+        return
     cfg(c)
     await u.message.reply_text(WELCOME, reply_markup=main_kb())
     await u.message.reply_text(summary(c))
@@ -302,6 +317,9 @@ async def quota(u: Update, c: ContextTypes.DEFAULT_TYPE):
 
 
 async def menu(u: Update, c: ContextTypes.DEFAULT_TYPE):
+    if closed(u):
+        await u.message.reply_text(CLOSED)
+        return
     cfg(c)
     await u.message.reply_text(summary(c), reply_markup=main_kb())
 
@@ -309,13 +327,17 @@ async def menu(u: Update, c: ContextTypes.DEFAULT_TYPE):
 async def cb(u: Update, c: ContextTypes.DEFAULT_TYPE):
     q = u.callback_query
     await q.answer()
+    if closed(u):
+        return
     kind, val = q.data.split(":", 1)
     d = cfg(c)
     if kind == "m":
-        await q.message.reply_text("اختار:", reply_markup=sub_kb(val))
+        await q.message.reply_text("اختار:", reply_markup=sub_kb(val, u.effective_user.id == OWNER))
         return
-    if kind == "voice" and val == "fish" and not FISH_KEY and not ELEVEN_KEY or kind == "voice" and val == "eleven" and not ELEVEN_KEY and not FISH_KEY:
+    if kind == "voice" and ((val == "fish" and not FISH_KEY and not (ELEVEN_KEY and u.effective_user.id == OWNER)) or (val == "eleven" and not ELEVEN_KEY)):
         await q.message.reply_text("التعليق الصوتي لسه مش متفعّل. كمّل من غيره دلوقتي 🙏")
+        return
+    if kind == "voice" and val == "eleven" and u.effective_user.id != OWNER:
         return
     d[kind] = val
     await q.message.reply_text("تمام ✅\n" + summary(c), reply_markup=main_kb())
@@ -323,6 +345,9 @@ async def cb(u: Update, c: ContextTypes.DEFAULT_TYPE):
 
 async def text(u: Update, c: ContextTypes.DEFAULT_TYPE):
     uid = u.effective_user.id
+    if closed(u):
+        await u.message.reply_text(CLOSED)
+        return
     d = cfg(c)
     p = (u.message.text or "").strip()
     if not p or len(p) > 300:
@@ -353,7 +378,7 @@ async def text(u: Update, c: ContextTypes.DEFAULT_TYPE):
     dd = dict(d)
     try:
         async with SEM:
-            path = await asyncio.wait_for(asyncio.to_thread(make_video, p, dd, narr), 600)
+            path = await asyncio.wait_for(asyncio.to_thread(make_video, p, dd, narr, uid == OWNER), 600)
         with open(path, "rb") as f:
             await u.message.reply_video(f, caption="جاهز! 🎬 " + ("" if uid == OWNER else f"باقيلك {left(uid)} النهارده"))
     except ValueError:
