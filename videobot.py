@@ -294,7 +294,7 @@ def make_video(prompt, d, narration=None, owner=False):
         return joined
     mp3 = os.path.join(tmp, "n.mp3")
     tts(narration, mp3, d["voice"], owner)
-    dur = min(max(audio_len(mp3), 3.0), 14.0)
+    dur = min(max(audio_len(mp3), audio_len(joined), 3.0), 14.0)
     out = os.path.join(tmp, "final.mp4")
     run("-stream_loop", "-1", "-i", joined, "-i", mp3, "-t", f"{dur:.2f}", "-map", "0:v", "-map", "1:a",
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-af", "apad", out)
