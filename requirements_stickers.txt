@@ -1,0 +1,4 @@
+python-telegram-bot[webhooks]==21.6
+Pillow>=10
+imageio-ffmpeg>=0.5
+rlottie-python>=1.3
