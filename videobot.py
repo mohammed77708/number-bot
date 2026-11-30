@@ -175,6 +175,16 @@ def sub_kb(kind, owner=False):
     return M(rows)
 
 
+def mk_client(space):
+    from gradio_client import Client
+    import inspect
+    params = inspect.signature(Client.__init__).parameters
+    kw = {}
+    if HF_TOKEN:
+        kw["token" if "token" in params else "hf_token"] = HF_TOKEN
+    return Client(space, **kw)
+
+
 def to_english(t):
     if not re.search(r"[\u0600-\u06FF]", t):
         return t
@@ -264,10 +274,10 @@ def make_video(prompt, d, narration=None, owner=False):
     style = STYLES[d["style"]][1]
     w, h = FORMATS[d["fmt"]][1]
     full = f"{en}, {style}".strip(", ")
-    ic = Client(IMG_SPACE, hf_token=HF_TOKEN, verbose=False)
+    ic = mk_client(IMG_SPACE)
     img, _ = ic.predict(full, 0, True, w, h, 4, api_name="/infer")
     img_path = img["path"] if isinstance(img, dict) else img
-    vc = Client(VID_SPACE, hf_token=HF_TOKEN, verbose=False)
+    vc = mk_client(VID_SPACE)
     tmp = tempfile.mkdtemp()
     clips = [one_clip(vc, img_path, en, style)]
     if LENGTHS[d["len"]][1] == 2:
