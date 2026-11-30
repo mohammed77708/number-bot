@@ -188,7 +188,7 @@ async def on_msg(u: Update, c: ContextTypes.DEFAULT_TYPE):
         f = await m.document.get_file()
         text = bytes(await f.download_as_bytearray()).decode("utf-8", "ignore")
     found = []
-    for line in text.splitlines():
+    for line in re.split(r'[\n,;،]+|\s+(?=\+)', text):
         t = re.sub(r"[^\d+]", "", line)
         if 7 <= len(t.lstrip("+")) <= 15:
             found.append(t if t.startswith("+") else "+" + t)
