@@ -61,12 +61,12 @@ def frames_to_anim_webp(frames, fps):
     """frames: list of RGBA 512x512 PIL images."""
     dur = int(1000 / fps)
     best = None
-    for q, step in ((70, 1), (55, 1), (45, 1), (35, 2), (25, 2), (15, 3)):
+    for q, step in ((50, 1), (35, 1), (25, 2), (15, 3)):
         fr = frames[::step]
         d = dur * step
         b = io.BytesIO()
         fr[0].save(b, "WEBP", save_all=True, append_images=fr[1:], duration=d,
-                   loop=0, quality=q, method=4, minimize_size=True)
+                   loop=0, quality=q, method=2)
         best = b.getvalue()
         if len(best) <= ANIM_MAX:
             break
@@ -95,12 +95,12 @@ def tgs_to_webp(data):
     anim = LottieAnimation.from_data(raw)
     n = anim.lottie_animation_get_totalframe()
     fps = anim.lottie_animation_get_framerate() or 30
-    out_fps = 15
+    out_fps = 12
     step = max(1, round(fps / out_fps))
-    max_frames = int(6 * out_fps)
+    max_frames = int(5 * out_fps)
     frames = []
     for i in range(0, n, step):
-        frames.append(fit512(anim.render_pillow_frame(frame_num=i, width=512, height=512)))
+        frames.append(anim.render_pillow_frame(frame_num=i, width=512, height=512).convert("RGBA"))
         if len(frames) >= max_frames:
             break
     return frames_to_anim_webp(frames, out_fps)
