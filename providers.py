@@ -110,14 +110,17 @@ class FreePublicProvider(Provider):
         d = await self._get(f"/numbers?country={country}&limit=20")
         return 0 if d.get("numbers") else None
 
-    async def buy(self, country, service):
+    async def buy(self, country, service, exclude=None):
         d = await self._get(f"/numbers?country={country}&limit=20")
-        nums = d.get("numbers") or []
+        skip = set(exclude or ())
+        nums = [n for n in (d.get("numbers") or []) if n.get("number") and n["number"] not in skip]
+        # freshest first: newest "added" date, then least used (fewer SMS = less picked over)
+        nums.sort(key=lambda n: (str(n.get("added") or ""), -(n.get("sms_total") or 0)), reverse=True)
         if not nums:
             return None
-        n = random.choice(nums[:8])["number"]
+        n = nums[0]["number"]
         self.started[n] = time.time()
-        return {"order_id": n, "phone": n}
+        return {"order_id": n, "phone": n, "added": nums[0].get("added"), "sms_total": nums[0].get("sms_total")}
 
     async def get_code(self, order_id):
         from urllib.parse import quote
