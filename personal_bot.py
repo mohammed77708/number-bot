@@ -48,21 +48,6 @@ def load_mine():
 OS_API = "https://onlinesim.io/api/getFreeList"  # official public free-numbers API, no key
 
 
-def os_age_seconds(txt):
-    """Parse OnlineSim 'data_humans' ('23 hours ago') into seconds; unknown = very old."""
-    m = re.match(r"(\d+)\s*(second|minute|hour|day|week|month)", txt or "")
-    if not m:
-        return 10**9
-    return int(m.group(1)) * {"second": 1, "minute": 60, "hour": 3600, "day": 86400, "week": 604800, "month": 2592000}[m.group(2)]
-
-
-def os_sorted(nums):
-    """OnlineSim numbers dict -> list of (age, key, value), freshest first, archives dropped."""
-    rows = [(os_age_seconds(v.get("data_humans")), k, v) for k, v in nums.items() if not v.get("is_archive")]
-    rows.sort(key=lambda t: t[0])
-    return rows
-
-
 async def http_json(url, params=None):
     import httpx
     async with httpx.AsyncClient(timeout=20) as cl:
@@ -84,10 +69,9 @@ async def fetch_all():
                 nums = (await http_json(OS_API, {"country": x["country"]})).get("numbers") or {}
             except Exception:
                 continue
-            for age, k, v in os_sorted(nums):
-                if len([o for o in out if o.get("c") == x["country"]]) >= PER_COUNTRY:
-                    break
-                out.append({"n": "+" + str(v.get("full_number") or k), "src": "os", "c": x["country"], "k": k})
+            for k, v in list(nums.items()):
+                if not v.get("is_archive") and len([o for o in out if o.get("c") == x["country"]]) < PER_COUNTRY:
+                    out.append({"n": "+" + str(v.get("full_number") or k), "src": "os", "c": x["country"], "k": k})
     except Exception:
         log.exception("os refresh failed")
     try:
@@ -119,7 +103,7 @@ async def ensure_fresh(reply):
     """Lazy refresh: on an interaction, if the last refresh is older than REFRESH_MINUTES (default 30) or after a
     restart, replace the auto-fetched numbers with fresh ones. Numbers you added yourself are kept."""
     import time
-    limit = float(E.get("REFRESH_MINUTES", "15")) * 60
+    limit = float(E.get("REFRESH_MINUTES", "30")) * 60
     if _age() < limit:
         return
     async with REFRESH_LOCK:
@@ -132,7 +116,7 @@ async def ensure_fresh(reply):
         have = {x["n"] for x in mine}
         save_mine(mine + [x for x in fresh if x["n"] not in have])
         open(DATEFILE, "w").write(str(time.time()))
-    await reply(f"🔄 حدّثت الأرقام: {len(fresh)} رقم من المصدرين، مترتبين من الأجدد للأقدم (القديم اتشال، وأرقامك اللي ضفتها فضلت). بتتحدث تلقائي كل 15 دقيقة (لما تستخدمه).")
+    await reply(f"🔄 حدّثت الأرقام: {len(fresh)} رقم جديد من المصدرين (القديم اتشال، وأرقامك اللي ضفتها فضلت). بتتحدث تلقائي كل 30 دقيقة (لما تستخدمه).")
 
 
 async def sms_for(it):
@@ -264,11 +248,10 @@ async def on_cb(u: Update, c: ContextTypes.DEFAULT_TYPE):
             if d.startswith("fo:"):
                 code = int(d[3:])
                 nums = (await http_json(OS_API, {"country": code})).get("numbers") or {}
-                new = [{"n": "+" + str(v.get("full_number") or k), "src": "os", "c": code, "k": k} for _, k, v in os_sorted(nums)[:50]]
+                new = [{"n": "+" + str(v.get("full_number") or code), "src": "os", "c": code, "k": k} for k, v in list(nums.items())[:50] if not v.get("is_archive")]
             else:
                 nums = (await prov._get(f"/numbers?country={d[3:]}&limit=100")).get("numbers") or []
-                nums.sort(key=lambda n: (str(n.get("added") or ""), -(n.get("sms_total") or 0)), reverse=True)
-                new = [{"n": x["number"], "src": "gv"} for x in nums if x.get("number")]
+                new = [{"n": x["number"], "src": "gv"} for x in nums]
         except Exception:
             log.exception("fetch failed")
         if not new:
@@ -311,21 +294,15 @@ async def on_cb(u: Update, c: ContextTypes.DEFAULT_TYPE):
                                           reply_markup=M([[B("✅ أيوه", callback_data=f"y:{s}:{k}")], [B("❌ لأ", callback_data="x")]]))
     if d.startswith("y:"):
         _, s, k = d.split(":")
-        given = STATE.setdefault("given", set())
         try:
-            try:
-                r = await prov.buy(k, s, given)
-            except TypeError:
-                r = await prov.buy(k, s)
+            r = await prov.buy(k, s)
         except Exception:
             log.exception("buy failed")
             r = None
         if not r:
-            return await q.message.reply_text("معرفتش أجيب رقم جديد دلوقتي (المتاح كله اتاخد). جرّب تاني بعد شوية أو غيّر الدولة.", reply_markup=menu())
-        given.add(r["phone"])
+            return await q.message.reply_text("معرفتش أجيب رقم دلوقتي.", reply_markup=menu())
         STATE["last"] = {"s": s, "k": k, "order": r["order_id"], "phone": r["phone"]}
-        meta = f"\nدي أول مرة أديهولك، وضاف على الموقع يوم {r['added']} وعليه {r.get('sms_total', 0)} رسايل بس." if r.get("added") else ""
-        await q.message.reply_text(f"رقمك: {r['phone']}{meta}\nاطلب الكود من التطبيق دلوقتي، وهبعتهولك هنا (لحد {TIMEOUT//60} دقايق).", reply_markup=number_menu())
+        await q.message.reply_text(f"رقمك: {r['phone']}\nاطلب الكود من التطبيق دلوقتي، وهبعتهولك هنا (لحد {TIMEOUT//60} دقايق).", reply_markup=number_menu())
         asyncio.create_task(wait_code(c.application, q.message.chat_id, r["order_id"]))
     if d == "x":
         await q.message.reply_text("اتلغى.", reply_markup=menu())
